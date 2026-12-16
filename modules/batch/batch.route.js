@@ -1,0 +1,13 @@
+import { Router } from 'express';
+import { verifyToken, verifyOperator, verifyVerifiedOperator } from '../../middlewares/auth.js';
+import * as controller from './batch.controller.js';
+const router = Router();
+router.get('/batches', controller.list);
+router.get('/batches/my', verifyToken, verifyOperator, controller.mine);
+router.get('/batches/:id', controller.details);
+router.post('/batches', verifyToken, verifyVerifiedOperator, controller.create);
+router.patch('/batches/:id', verifyToken, verifyVerifiedOperator, controller.edit);
+router.delete('/batches/:id', verifyToken, verifyVerifiedOperator, controller.remove);
+router.patch('/batches/:id/status', verifyToken, verifyVerifiedOperator, controller.changeStatus);
+router.get('/batches/:id/orders', verifyToken, verifyOperator, controller.orders);
+export default router;
