@@ -7,13 +7,16 @@
   "scripts": {
     "start": "node index.js",
     "dev": "node --watch index.js",
-    "test": "node test-suite.js"
+    "test": "node test-suite.js",
+    "seed": "node seed.js"
   },
   "dependencies": {
+    "better-auth": "^1.7.30",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.21.0",
     "jsonwebtoken": "^9.0.2",
-    "mongodb": "^6.9.0"
+    "mongodb": "^7.9.1",
+    "mongoose": "^9.13.6"
   }
 }
