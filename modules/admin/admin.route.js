@@ -1,0 +1,10 @@
+import { Router } from 'express';
+import { verifyToken, verifyAdmin } from '../../middlewares/auth.js';
+import * as controller from './admin.controller.js';
+const router = Router();
+router.get('/admin/stats', verifyToken, verifyAdmin, controller.stats);
+router.get('/admin/users', verifyToken, verifyAdmin, controller.users);
+router.patch('/admin/users/:id/verify', verifyToken, verifyAdmin, controller.verify);
+router.get('/admin/batches', verifyToken, verifyAdmin, controller.batches);
+router.get('/admin/payments', verifyToken, verifyAdmin, controller.payments);
+export default router;
