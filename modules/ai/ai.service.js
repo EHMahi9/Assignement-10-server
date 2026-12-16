@@ -54,11 +54,29 @@ export async function assist(body = {}) {
     .toLowerCase()
     .split(/\s+/)
     .filter((w) => w.length > 2);
+  const blocked = ['fuck', 'shit', 'bitch', 'asshole'];
+  if (words.some((w) => blocked.includes(w))) {
+    return {
+      reply:
+        'Please keep questions respectful. I can help you with KrishiHaat harvests, open batches, prices, and storage tips.',
+      source: 'fallback',
+    };
+  }
   const matches = batches.filter((b) =>
     words.some((w) =>
       [b.title, b.cropName, b.district, b.category].join(' ').toLowerCase().includes(w),
     ),
   );
+  const askingHarvest = ['harvest', 'batch', 'batches', 'crop', 'price', 'buy', 'order', 'available', 'recommend', 'suggest', 'list'].some((k) =>
+    message.toLowerCase().includes(k),
+  );
+  if (!matches.length && !askingHarvest) {
+    return {
+      reply:
+        'I can help with KrishiHaat seasonal harvests, open crop batches, prices, and storage tips. Try asking about mango, banana, rice, honey, or a district!',
+      source: 'fallback',
+    };
+  }
   const options = (matches.length ? matches : batches).slice(0, 4);
   const reply = options.length
     ? 'Available for pre-order:\n' +
