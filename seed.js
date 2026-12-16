@@ -50,7 +50,7 @@ const crops = [
   ['Himsagar Mango', 'Fruit', 'Summer', 140, 'photo-1553279768-865429fa0078'],
   ['Tomato', 'Vegetable', 'Winter', 65, 'photo-1546094096-0df4bcaaa337'],
   ['Aromatic Rice', 'Rice & Grain', 'Autumn', 115, 'photo-1586201375761-83865001e31c'],
-  ['Rohu Fish', 'Fish', 'Monsoon', 350, 'photo-1534043465224-45e846a73f48'],
+  ['Rohu Fish', 'Fish', 'Monsoon', 350, 'photo-1519708227418-c8fd9a32b7a2'],
   ['Mustard Honey', 'Honey & Dairy', 'Winter', 740, 'photo-1587049352846-4a222e784d38'],
   ['Green Chilli', 'Spice', 'Year round', 120, 'photo-1588252303782-cb80119abd6d'],
   ['Banana', 'Fruit', 'Year round', 90, 'photo-1571771894821-ce9b6c11b08e'],
