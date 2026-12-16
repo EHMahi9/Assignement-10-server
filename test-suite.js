@@ -11,8 +11,8 @@ import { assist } from './modules/ai/ai.service.js';
 
 process.env.NODE_ENV = 'test';
 delete process.env.GEMINI_API_KEY;
-delete process.env.SSLCOMMERZ_STORE_ID;
-delete process.env.SSLCOMMERZ_STORE_PASSWD;
+process.env.SSLCOMMERZ_STORE_ID = 'test_store';
+process.env.SSLCOMMERZ_STORE_PASSWD = 'test_pass';
 const { create } = await import('./modules/order/order.service.js');
 const payments = await import('./modules/payment/payment.service.js');
 const buyer = { name: 'Ebnul Hasan Mahi', email: 'mahi@krishihaat.com' };
@@ -50,17 +50,23 @@ test('checkout uses the batch price and validates quantity', async (t) => {
     await order.validate();
     return order;
   });
+  t.mock.method(global, 'fetch', async () => ({
+    ok: true,
+    json: async () => ({ GatewayPageURL: 'https://sandbox.sslcommerz.com/EasyCheckOut/test' }),
+  }));
   for (const quantityKg of [1, 2.5, 6])
     await assert.rejects(create(buyer, { ...body, quantityKg }), /Invalid quantity/);
   const { order, gatewayUrl } = await create(buyer, body);
   assert.equal(order.totalAmount, 410);
   assert.equal(order.status, 'pending');
-  assert.match(gatewayUrl, /mock-success/);
+  assert.match(gatewayUrl, /sandbox\.sslcommerz\.com/);
 });
+
 test('validated payments deduct stock once and flag oversold orders', async (t) => {
   t.mock.method(mongoose.connection, 'transaction', (fn) => fn());
   const orders = ['a', 'b'].map((tranId) => ({
     ...body,
+    totalAmount: 410,
     tranId,
     paymentStatus: 'unpaid',
     status: 'pending',
@@ -77,15 +83,31 @@ test('validated payments deduct stock once and flag oversold orders', async (t) 
   const records = t.mock.method(Payment, 'updateOne', (_, update) =>
     assert.equal(update.$set.status, 'VALID'),
   );
-  await payments.mock('a');
-  await payments.mock('a');
+  t.mock.method(global, 'fetch', async (url) => {
+    const tranId = url.includes('val_a') ? 'a' : 'b';
+    const valId = tranId === 'a' ? 'val_a' : 'val_b';
+    return {
+      ok: true,
+      json: async () => ({
+        status: 'VALID',
+        tran_id: tranId,
+        val_id: valId,
+        amount: '410',
+        currency: 'BDT',
+        card_type: 'BKASH',
+      }),
+    };
+  });
+  await payments.success({ tran_id: 'a', val_id: 'val_a' });
+  await payments.success({ tran_id: 'a', val_id: 'val_a' });
   await payments.fail('a');
   assert.equal(orders[0].paymentStatus, 'paid');
-  assert.match((await payments.mock('b')).redirect, /oversold=true/);
+  assert.match((await payments.success({ tran_id: 'b', val_id: 'val_b' })).redirect, /oversold=true/);
   assert.equal(orders[1].paymentStatus, 'refund_pending');
   assert.equal(available, 2);
   assert.equal(records.mock.callCount(), 2);
 });
+
 test('batch edits preserve sold stock and cancellation flags refunds', async (t) => {
   const copy = new Batch(batch.toObject());
   t.mock.method(Batch, 'findById', () => copy);
@@ -103,6 +125,7 @@ test('batch edits preserve sold stock and cancellation flags refunds', async (t)
     paymentStatus: 'refund_pending',
   });
 });
+
 test('AI fallback includes current batch prices', async (t) => {
   const query = {
     select() {
