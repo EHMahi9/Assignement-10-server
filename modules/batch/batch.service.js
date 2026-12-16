@@ -52,7 +52,12 @@ export async function mine(operatorEmail) {
 export async function details(id) {
   const batch = await Batch.findById(id);
   check(batch, 'Batch not found', 404);
-  return { batch };
+  const reviews = await Order.find({ batchId: id, rating: { $gte: 1 } })
+    .select('buyerName rating review reviewedAt -_id')
+    .sort({ reviewedAt: -1 })
+    .limit(10)
+    .lean();
+  return { batch, reviews };
 }
 async function owned(email, id) {
   const { batch } = await details(id);

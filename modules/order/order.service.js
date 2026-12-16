@@ -64,3 +64,31 @@ export async function details(buyerEmail, tranId) {
   check(order, 'Order not found', 404);
   return { order };
 }
+export async function addReview(buyerEmail, id, body = {}) {
+  check(isValidObjectId(id), 'Invalid order ID');
+  const order = await Order.findOne({ _id: id, buyerEmail });
+  check(order, 'Order not found', 404);
+  check(order.status === 'delivered', 'Only delivered orders can be reviewed');
+  check(!order.rating, 'You already reviewed this order');
+  const rating = Number(body.rating);
+  const review = typeof body.review === 'string' ? body.review.trim() : '';
+  check(Number.isSafeInteger(rating) && rating >= 1 && rating <= 5, 'Rating must be 1 to 5');
+  check(review.length >= 3 && review.length <= 500, 'Review must be 3 to 500 characters');
+
+  order.rating = rating;
+  order.review = review;
+  order.reviewedAt = new Date();
+  await order.save();
+
+  const [stats] = await Order.aggregate([
+    { $match: { batchId: order.batchId, rating: { $gte: 1 } } },
+    { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } },
+  ]);
+  await Batch.findByIdAndUpdate(order.batchId, {
+    $set: {
+      averageRating: stats ? Number(stats.avg.toFixed(1)) : rating,
+      reviewCount: stats ? stats.count : 1,
+    },
+  });
+  return { order };
+}

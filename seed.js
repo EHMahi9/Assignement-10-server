@@ -164,6 +164,22 @@ async function seed() {
       },
       { upsert: true, runValidators: true },
     );
+    if (status === 'delivered' && !order.rating) {
+      await Order.updateOne(
+        { _id: order._id },
+        {
+          $set: {
+            rating: 5,
+            review: 'Very fresh harvest delivered right on time in neat crates!',
+            reviewedAt: new Date(),
+          },
+        },
+      );
+      await Batch.updateOne(
+        { _id: batch._id },
+        { $set: { averageRating: 5, reviewCount: 1 } },
+      );
+    }
   }
   console.log('KrishiHaat seed complete');
 }

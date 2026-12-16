@@ -26,6 +26,8 @@ const schema = new mongoose.Schema(
     operatorName: str,
     operatorEmail: str,
     farmName: str,
+    averageRating: { type: Number, default: 0 },
+    reviewCount: { type: Number, default: 0 },
     createdAt: { type: Date, default: Date.now },
   },
   { versionKey: false },

@@ -13,7 +13,7 @@ process.env.NODE_ENV = 'test';
 delete process.env.GEMINI_API_KEY;
 process.env.SSLCOMMERZ_STORE_ID = 'test_store';
 process.env.SSLCOMMERZ_STORE_PASSWD = 'test_pass';
-const { create } = await import('./modules/order/order.service.js');
+const { create, addReview } = await import('./modules/order/order.service.js');
 const payments = await import('./modules/payment/payment.service.js');
 const buyer = { name: 'Ebnul Hasan Mahi', email: 'mahi@krishihaat.com' };
 const batch = new Batch({
@@ -110,6 +110,19 @@ test('validated payments deduct stock once and flag oversold orders', async (t) 
 
 test('batch edits preserve sold stock and cancellation flags refunds', async (t) => {
   const copy = new Batch(batch.toObject());
+  const emptyQuery = {
+    select() {
+      return this;
+    },
+    sort() {
+      return this;
+    },
+    limit() {
+      return this;
+    },
+    lean: () => [],
+  };
+  t.mock.method(Order, 'find', () => emptyQuery);
   t.mock.method(Batch, 'findById', () => copy);
   t.mock.method(Batch, 'findOneAndUpdate', (_, update) => update.$set);
   t.mock.method(mongoose.connection, 'transaction', (fn) => fn());
@@ -144,4 +157,27 @@ test('AI fallback includes current batch prices', async (t) => {
   const result = await assist({ message: 'Mango' });
   assert.equal(result.source, 'fallback');
   assert.match(result.reply, /120/);
+});
+
+test('reviews require delivered orders and update batch rating', async (t) => {
+  const orderId = new mongoose.Types.ObjectId();
+  const mockOrder = {
+    _id: orderId,
+    batchId: batch._id,
+    buyerEmail: buyer.email,
+    status: 'confirmed',
+    save: async () => {},
+  };
+  t.mock.method(Order, 'findOne', async () => mockOrder);
+  await assert.rejects(addReview(buyer.email, String(orderId), { rating: 5, review: 'Great!' }), /delivered/);
+
+  mockOrder.status = 'delivered';
+  t.mock.method(Order, 'aggregate', async () => [{ avg: 4.5, count: 2 }]);
+  const batchUpdate = t.mock.method(Batch, 'findByIdAndUpdate', async () => batch);
+  await addReview(buyer.email, String(orderId), { rating: 5, review: 'Fresh mangoes!' });
+  assert.equal(mockOrder.rating, 5);
+  assert.deepEqual(batchUpdate.mock.calls[0].arguments[1].$set, {
+    averageRating: 4.5,
+    reviewCount: 2,
+  });
 });
