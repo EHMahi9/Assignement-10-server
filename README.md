@@ -6,8 +6,8 @@
 KrishiHaat connects verified farmer cooperatives (Operators) directly with buyers across Bangladesh, eliminating middlemen through pre-orders, atomic inventory protection, and SSLCommerz online payments.
 
 ## Live URLs
-- **Client Live URL:** `https://krishihaat.vercel.app` *(update after Vercel deploy)*
-- **Server Live URL:** `https://assignement-10-server.onrender.com` *(update after Render deploy)*
+- **Client Live URL:** `https://krishihaatbangladesh.vercel.app`
+- **Server Live URL:** `https://assignement-10-server.onrender.com`
 
 ## Test Credentials (Seeded via `npm run seed`)
 - **Admin:** `admin@krishihaat.com` / `Admin123`
