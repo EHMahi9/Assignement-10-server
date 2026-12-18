@@ -50,9 +50,9 @@ export async function assist(body = {}) {
       }
     } catch {}
   }
-  const words = message
-    .toLowerCase()
-    .split(/\s+/)
+  const lower = message.toLowerCase();
+  const words = lower
+    .split(/[^a-z0-9]+/)
     .filter((w) => w.length > 2);
   const blocked = ['fuck', 'shit', 'bitch', 'asshole'];
   if (words.some((w) => blocked.includes(w))) {
@@ -62,13 +62,66 @@ export async function assist(body = {}) {
       source: 'fallback',
     };
   }
-  const matches = batches.filter((b) =>
-    words.some((w) =>
-      [b.title, b.cropName, b.district, b.category].join(' ').toLowerCase().includes(w),
-    ),
-  );
+
+  // Handle crop storage & recipe tip requests cleanly when Gemini is unavailable
+  if (lower.includes('storage') && lower.includes('recipe')) {
+    const matchedCrop = crops.find((c) => lower.includes(c.name.toLowerCase()));
+    const label = matchedCrop ? matchedCrop.name : 'this fresh produce';
+    const cat = matchedCrop?.category || '';
+    const tips = {
+      Fruit: [
+        'Store unripe fruit at room temperature in a breathable basket; move ripe fruit to the fridge crisper.',
+        'Keep away from direct sunlight and wash only right before serving to avoid early spoilage.',
+        'Quick idea: Fresh fruit lassi, chilled salad, or homemade chutney.',
+      ],
+      Vegetable: [
+        'Keep root vegetables in a cool, dark, dry ventilated basket away from moisture.',
+        'Store leafy or soft vegetables loosely wrapped in paper inside the fridge crisper.',
+        'Quick idea: Classic Bangladeshi bhaji, bhorta with mustard oil, or light dal-torkari.',
+      ],
+      'Rice & Grain': [
+        'Transfer to an airtight container in a cool, dry cupboard away from direct heat.',
+        'Add a dried bay leaf or dry neem leaf inside the jar to keep pests away naturally.',
+        'Quick idea: Fragrant pulao, khichuri with moong dal, or steamed plain bhaat.',
+      ],
+      Fish: [
+        'Clean, pat dry, and refrigerate below 4 C if cooking within 24 hours; otherwise freeze airtight.',
+        'Thaw frozen fish gently inside the refrigerator rather than leaving it on the counter.',
+        'Quick idea: Shorshe mach, jhol with potato and turmeric, or crispy pan-fried fillets.',
+      ],
+      'Honey & Dairy': [
+        'Keep sealed in a clean, dry glass jar at room temperature away from direct sunlight.',
+        'Always use a dry, clean spoon to prevent moisture from entering the jar.',
+        'Quick idea: Drizzle warm honey over lemon water, ruti, or use ghee on hot khichuri.',
+      ],
+      Spice: [
+        'Store in airtight glass jars away from stove steam and direct light to preserve aroma.',
+        'Buy whole or small batches and grind fresh as needed for the strongest flavor.',
+        'Quick idea: Temper hot mustard oil with whole spices for dal, bhorta, or curries.',
+      ],
+    };
+    const lines = tips[cat] || [
+      'Store in a cool, dry, ventilated space away from direct sunlight and moisture.',
+      'Use clean, dry containers to keep the harvest fresh longer.',
+      'Quick idea: Pair with seasonal Bangladeshi spices and cold-pressed mustard oil.',
+    ];
+    return {
+      reply: `Storage & recipe tips for ${label}:\n1. ${lines[0]}\n2. ${lines[1]}\n3. ${lines[2]}`,
+      source: 'fallback',
+    };
+  }
+
+  const stopWords = new Set(['the', 'and', 'for', 'with', 'from', 'this', 'that', 'what', 'how', 'can', 'you', 'give', 'short', 'quick', 'idea', 'fresh', 'deshi', 'bangladeshi', 'about', 'have', 'are', 'your', 'any', 'need', 'want', 'show', 'tell']);
+  const searchWords = words.filter((w) => !stopWords.has(w));
+  const matches = searchWords.length
+    ? batches.filter((b) =>
+        searchWords.some((w) =>
+          [b.title, b.cropName, b.district, b.category].join(' ').toLowerCase().includes(w),
+        ),
+      )
+    : [];
   const askingHarvest = ['harvest', 'batch', 'batches', 'crop', 'price', 'buy', 'order', 'available', 'recommend', 'suggest', 'list'].some((k) =>
-    message.toLowerCase().includes(k),
+    lower.includes(k),
   );
   if (!matches.length && !askingHarvest) {
     return {
