@@ -47,8 +47,12 @@ export async function create(user, body) {
     totalAmount: Number((quantityKg * batch.pricePerKg + batch.deliveryCharge).toFixed(2)),
     tranId: randomUUID().replaceAll('-', '').slice(0, 30),
   });
+  const paymentMethod =
+    body.paymentMethod === 'stripe' || body.paymentMethod === 'sslcommerz'
+      ? body.paymentMethod
+      : undefined;
   try {
-    return { order, tranId: order.tranId, gatewayUrl: await gateway(order) };
+    return { order, tranId: order.tranId, gatewayUrl: await gateway(order, paymentMethod) };
   } catch (error) {
     await Order.updateOne({ _id: order._id, status: 'pending' }, { $set: { status: 'failed' } });
     throw error;

@@ -181,3 +181,62 @@ test('reviews require delivered orders and update batch rating', async (t) => {
     reviewCount: 2,
   });
 });
+
+test('stripe checkout creates BDT session and validates signature + stock', async (t) => {
+  process.env.STRIPE_SECRET_KEY = 'sk_test_fake_key_for_unit_test';
+  t.mock.method(Batch, 'findById', async () => batch);
+  t.mock.method(Order, 'create', async (data) => {
+    const order = new Order(data);
+    await order.validate();
+    return order;
+  });
+
+  let capturedSuccessUrl = '';
+  t.mock.method(payments.stripeGateway, 'createSession', async (payload) => {
+    assert.equal(payload.line_items[0].price_data.currency, 'bdt');
+    assert.equal(payload.line_items[0].price_data.unit_amount, 41000);
+    capturedSuccessUrl = payload.success_url;
+    return { url: 'https://checkout.stripe.com/c/pay/cs_test_demo' };
+  });
+
+  const { order, gatewayUrl } = await create(buyer, { ...body, paymentMethod: 'stripe' });
+  assert.match(gatewayUrl, /checkout\.stripe\.com/);
+  const sig = new URL(capturedSuccessUrl).searchParams.get('sig');
+  assert.equal(sig.length, 24);
+
+  await assert.rejects(
+    payments.stripeSuccess({ tranId: order.tranId, sig: '0'.repeat(24), session_id: 'cs_test_demo' }),
+    /signature/,
+  );
+
+  t.mock.method(mongoose.connection, 'transaction', (fn) => fn());
+  const mockOrder = {
+    ...order.toObject(),
+    paymentStatus: 'unpaid',
+    status: 'pending',
+    save: async () => {},
+  };
+  t.mock.method(Order, 'findOne', async () => mockOrder);
+  t.mock.method(Batch, 'findOneAndUpdate', async () => batch);
+  let savedCardType = '';
+  t.mock.method(Payment, 'updateOne', async (_, update) => {
+    savedCardType = update.$set.cardType;
+  });
+  t.mock.method(payments.stripeGateway, 'retrieveSession', async () => ({
+    id: 'cs_test_demo',
+    payment_status: 'paid',
+    currency: 'bdt',
+    amount_total: 41000,
+    metadata: { tranId: order.tranId },
+    payment_intent: { id: 'pi_test_123', payment_method: { card: { brand: 'visa' } } },
+  }));
+
+  const done = await payments.stripeSuccess({
+    tranId: order.tranId,
+    sig,
+    session_id: 'cs_test_demo',
+  });
+  assert.match(done.redirect, new RegExp(`success\\?tranId=${order.tranId}`));
+  assert.equal(mockOrder.paymentStatus, 'paid');
+  assert.equal(savedCardType, 'Stripe (VISA)');
+});

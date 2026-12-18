@@ -20,12 +20,12 @@ KrishiHaat connects verified farmer cooperatives (Operators) directly with buyer
 - Modular Express + Mongoose architecture (`modules/crop`, `batch`, `order`, `payment`, `ai`, `admin`, `operator`, `profile`)
 - BetterAuth with MongoDB Adapter + JWT Bearer role verification (`verifyToken`, `verifyUser`, `verifyOperator`, `verifyAdmin`)
 - Server-side search, filter, sort, and 9-per-page pagination on harvest batches
-- SSLCommerz payment initialization, validation, and atomic `findOneAndUpdate` overselling protection
+- SSLCommerz payment initialization/validation + Stripe Checkout BDT support with atomic `findOneAndUpdate` overselling protection
 - **AI Harvest Assistant (`POST /api/ai/assist`)** powered by Google Gemini with live MongoDB batch context and graceful fallback
 - MongoDB aggregation pipelines for Operator and Admin revenue/category analytics
 
 ## NPM Packages Used
-- `express`, `mongoose`, `better-auth`, `jsonwebtoken`, `cors`, `dotenv`, `mongodb`
+- `express`, `mongoose`, `better-auth`, `jsonwebtoken`, `cors`, `dotenv`, `mongodb`, `stripe`
 
 ## Local Setup
 ```bash

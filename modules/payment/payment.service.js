@@ -1,5 +1,7 @@
 import { check } from '../../utils/http.js';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import mongoose from 'mongoose';
+import Stripe from 'stripe';
 import Payment from './payment.model.js';
 import Order from '../order/order.model.js';
 import Batch from '../batch/batch.model.js';
@@ -14,6 +16,15 @@ const serverBase = () =>
 
 const clientBase = () => (process.env.CLIENT_URL || 'http://localhost:3000') + '/payment/';
 
+function hasSslCommerzConfig() {
+  return Boolean(process.env.SSLCOMMERZ_STORE_ID?.trim() && process.env.SSLCOMMERZ_STORE_PASSWD?.trim());
+}
+
+function hasStripeConfig() {
+  const key = process.env.STRIPE_SECRET_KEY?.trim() || '';
+  return Boolean(key) && !key.includes('placeholder');
+}
+
 function getCredentials() {
   const store_id = process.env.SSLCOMMERZ_STORE_ID;
   const store_passwd = process.env.SSLCOMMERZ_STORE_PASSWD;
@@ -25,6 +36,40 @@ function getCredentials() {
   return { store_id, store_passwd };
 }
 
+let cachedStripeKey = '';
+let cachedStripe = null;
+function getStripe() {
+  const key = process.env.STRIPE_SECRET_KEY?.trim() || '';
+  check(hasStripeConfig(), 'Stripe secret key (STRIPE_SECRET_KEY) is required.', 503);
+  if (!cachedStripe || cachedStripeKey !== key) {
+    cachedStripe = new Stripe(key);
+    cachedStripeKey = key;
+  }
+  return cachedStripe;
+}
+
+export const stripeGateway = {
+  async createSession(payload) {
+    return getStripe().checkout.sessions.create(payload);
+  },
+  async retrieveSession(sessionId) {
+    return getStripe().checkout.sessions.retrieve(sessionId, {
+      expand: ['payment_intent.payment_method'],
+    });
+  },
+};
+
+function signTranId(tranId) {
+  const secret = process.env.JWT_SECRET || process.env.BETTER_AUTH_SECRET || 'krishihaat_stripe_sig';
+  return createHmac('sha256', secret).update(String(tranId)).digest('hex').slice(0, 24);
+}
+
+function verifySig(tranId, sig) {
+  if (typeof sig !== 'string' || sig.length !== 24) return false;
+  const expected = signTranId(tranId);
+  return timingSafeEqual(Buffer.from(expected), Buffer.from(sig));
+}
+
 async function request(url, options) {
   try {
     const response = await fetch(url, { ...options, signal: AbortSignal.timeout(15000) });
@@ -33,7 +78,11 @@ async function request(url, options) {
   check(false, 'Payment gateway unavailable', 502);
 }
 
-export async function gateway(order) {
+export function methods() {
+  return { sslcommerz: hasSslCommerzConfig(), stripe: hasStripeConfig() };
+}
+
+async function sslCommerzGateway(order) {
   const { store_id, store_passwd } = getCredentials();
   const server = serverBase();
   const body = new URLSearchParams({
@@ -59,6 +108,53 @@ export async function gateway(order) {
   const result = await request(getBase() + '/gwprocess/v4/api.php', { method: 'POST', body });
   check(result.GatewayPageURL, 'Payment initialization failed', 502);
   return result.GatewayPageURL;
+}
+
+async function stripeCheckoutGateway(order) {
+  check(hasStripeConfig(), 'Stripe secret key (STRIPE_SECRET_KEY) is required.', 503);
+  const server = serverBase();
+  const sig = signTranId(order.tranId);
+  const unitAmount = Math.round(Number(order.totalAmount) * 100);
+  try {
+    const session = await stripeGateway.createSession({
+      mode: 'payment',
+      customer_email: order.buyerEmail,
+      client_reference_id: order.tranId,
+      line_items: [
+        {
+          price_data: {
+            currency: 'bdt',
+            product_data: {
+              name: order.batchTitle || order.cropName,
+              description: `${order.quantityKg} kg harvest pre-order from ${order.farmName} (includes ৳${order.deliveryCharge} delivery)`,
+            },
+            unit_amount: unitAmount,
+          },
+          quantity: 1,
+        },
+      ],
+      metadata: {
+        tranId: order.tranId,
+        orderId: String(order._id),
+        buyerEmail: order.buyerEmail,
+      },
+      success_url: `${server}/stripe/success?tranId=${encodeURIComponent(order.tranId)}&sig=${sig}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${server}/stripe/cancel?tranId=${encodeURIComponent(order.tranId)}&sig=${sig}`,
+    });
+    check(session?.url, 'Stripe checkout URL unavailable', 502);
+    return session.url;
+  } catch (err) {
+    if (err.status) throw err;
+    check(false, err.message || 'Stripe checkout initialization failed', 502);
+  }
+}
+
+export async function gateway(order, preferredMethod) {
+  if (preferredMethod === 'stripe') return stripeCheckoutGateway(order);
+  if (preferredMethod === 'sslcommerz') return sslCommerzGateway(order);
+  if (hasSslCommerzConfig()) return sslCommerzGateway(order);
+  if (hasStripeConfig()) return stripeCheckoutGateway(order);
+  check(false, 'No payment gateway credentials configured (SSLCommerz or Stripe required).', 503);
 }
 
 async function lookup(tranId) {
@@ -131,6 +227,26 @@ export async function success({ tran_id, val_id }) {
   return finish(tran_id, proof);
 }
 
+export async function stripeSuccess({ tranId, sig, session_id }) {
+  check(typeof tranId === 'string' && tranId && verifySig(tranId, sig), 'Invalid payment signature', 403);
+  check(typeof session_id === 'string' && session_id, 'Stripe session ID required');
+  const order = await lookup(tranId);
+  const session = await stripeGateway.retrieveSession(session_id);
+  const sessionTranId = session?.metadata?.tranId || session?.client_reference_id;
+  check(
+    session?.payment_status === 'paid' &&
+      sessionTranId === order.tranId &&
+      String(session?.currency || '').toLowerCase() === 'bdt' &&
+      Number(session?.amount_total) === Math.round(order.totalAmount * 100),
+    'Stripe payment validation failed',
+  );
+  const pi = session.payment_intent;
+  const valId = typeof pi === 'string' ? pi : pi?.id || session.id;
+  const brand = typeof pi === 'object' ? pi?.payment_method?.card?.brand : '';
+  const cardType = brand ? `Stripe (${String(brand).toUpperCase()})` : 'Stripe (Card)';
+  return finish(tranId, { val_id: valId, card_type: cardType });
+}
+
 function unsuccessful(tranId, path) {
   return mongoose.connection.transaction(async () => {
     const order = await lookup(tranId);
@@ -141,6 +257,11 @@ function unsuccessful(tranId, path) {
     }
     return { redirect: clientBase() + path + '?tranId=' + tranId };
   });
+}
+
+export async function stripeCancel({ tranId, sig }) {
+  check(typeof tranId === 'string' && tranId && verifySig(tranId, sig), 'Invalid payment signature', 403);
+  return unsuccessful(tranId, 'cancel');
 }
 
 export const fail = (id) => unsuccessful(id, 'fail');
